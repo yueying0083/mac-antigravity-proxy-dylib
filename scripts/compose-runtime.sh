@@ -69,7 +69,12 @@ fi
 
 mkdir -p "$CACHE_DIR"
 CURL_PROXY="$PROXY_URL"
-CURL_PROXY="${CURL_PROXY/socks5:\/\//socks5h:\/\/}"
+# curl's socks5h scheme resolves DNS at the proxy. Use ordinary prefix
+# expansion instead of slash-escaped substitution so the resulting URL is
+# exactly socks5h://host:port.
+if [[ "$CURL_PROXY" == socks5://* ]]; then
+  CURL_PROXY="socks5h://${CURL_PROXY#socks5://}"
+fi
 CURL=(curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 20)
 if [[ -n "$CURL_PROXY" ]]; then
   CURL+=(--proxy "$CURL_PROXY")

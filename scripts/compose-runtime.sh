@@ -232,7 +232,9 @@ if (!pkg.version) {
   console.error("app.asar package.json has no version");
   process.exit(1);
 }
-process.stdout.write(String(pkg.version));
+// GitHub release tags use a leading v, while package versions do not.
+// Normalize once here so downstream URLs and list matching use 2.37.0.
+process.stdout.write(String(pkg.version).replace(/^[vV]/, ""));
 JS
 }
 
@@ -242,7 +244,8 @@ sha256_file() {
 
 lookup_release_asset() {
   local repo="$1"
-  local version="$2"
+  local version="${2#v}"
+  version="${version#V}"
   local asset_name="$3"
   local json="$4"
   progress "在 ${repo} 查找 ${version} 的 ${asset_name}"
@@ -257,11 +260,12 @@ lookup_release_asset() {
   fi
   ASSET_NAME="$asset_name" RELEASE_VERSION="$version" RELEASE_JSON="$json" "$NODE" <<'JS'
 const fs = require("fs");
-const wantedVersion = process.env.RELEASE_VERSION;
+const wantedVersion = String(process.env.RELEASE_VERSION || "").replace(/^[vV]/, "");
 const wantedAsset = process.env.ASSET_NAME;
 const raw = JSON.parse(fs.readFileSync(process.env.RELEASE_JSON, "utf8"));
 const releases = Array.isArray(raw) ? raw : [raw];
-const release = releases.find((item) => item && item.tag_name === `v${wantedVersion}`);
+const normalizeTag = (value) => String(value || "").replace(/^[vV]/, "");
+const release = releases.find((item) => item && normalizeTag(item.tag_name) === wantedVersion);
 if (!release) {
   console.error(`汉化或发布列表中没有 v${wantedVersion}`);
   process.exit(1);
@@ -276,7 +280,8 @@ JS
 }
 
 install_localization() {
-  local version="$1"
+  local version="${1#v}"
+  version="${version#V}"
   local release_dir="$CACHE_DIR/localization/v${version}"
   local packed="$release_dir/app.asar"
   local sums="$release_dir/SHA256SUMS.txt"
@@ -390,7 +395,8 @@ JS
 }
 
 verify_composition() {
-  local version="$1"
+  local version="${1#v}"
+  version="${version#V}"
   local viewer_dir="$CACHE_DIR/viewer/v${VIEWER_VERSION}"
   (
     cd "$viewer_dir"
@@ -430,6 +436,8 @@ update_integrity() {
 check_proxy
 ensure_node
 HOST_VERSION="$(read_host_version)"
+HOST_VERSION="${HOST_VERSION#v}"
+HOST_VERSION="${HOST_VERSION#V}"
 progress "本机 Antigravity 版本 ${HOST_VERSION}"
 install_localization "$HOST_VERSION"
 install_viewer

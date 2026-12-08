@@ -191,8 +191,10 @@ Builder App 自身只包含：
 运行时生成的 runtime 代理版位于：
 
 ```text
-~/Library/Application Support/Antigravity Proxy/Runtime/Antigravity-Proxy.app
+~/Library/Application Support/Antigravity Proxy/Runtime/AntigravityX.app
 ```
+
+Builder 本身仍为 `Antigravity-Proxy.app`；由它生成并注入的 runtime 产物统一叫 `AntigravityX.app`。
 
 runtime 生成步骤：
 
@@ -317,7 +319,7 @@ tail -n 120 ~/Library/Logs/Antigravity/language_server.log
 
 1. 完全退出 Antigravity。
 2. 如果要用 TUN，打开原版 `/Applications/Antigravity.app`。
-3. 如果不用 TUN，打开 `Antigravity-Proxy.app`。
+3. 如果不用 TUN，打开 `AntigravityX.app`。
 
 ---
 

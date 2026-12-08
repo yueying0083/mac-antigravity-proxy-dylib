@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SOURCE_APP="/Applications/Antigravity.app"
-DEST_APP="$ROOT/Antigravity-Proxy.app"
+DEST_APP="$ROOT/AntigravityX.app"
 PROXY_URL="socks5://127.0.0.1:7890"
 ENV_PROXY_URL="http://127.0.0.1:7890"
 PYTHON_BIN="${PYTHON_BIN:-$(command -v python3 || true)}"
@@ -15,7 +15,7 @@ Usage:
 
 Options:
   --source PATH       Source Antigravity.app. Default: /Applications/Antigravity.app
-  --dest PATH         Destination app copy. Default: ./Antigravity-Proxy.app
+  --dest PATH         Destination app copy. Default: ./AntigravityX.app
   --proxy URL         Dylib SOCKS5 proxy URL. Default: socks5://127.0.0.1:7890
   --env-proxy URL     HTTP_PROXY/HTTPS_PROXY/ALL_PROXY URL. Default: http://127.0.0.1:7890
   --replace           Remove existing destination before copying.
@@ -198,7 +198,7 @@ cat >"$DEST_APP/Contents/Info.plist" <<EOF
   <key>CFBundleDevelopmentRegion</key>
   <string>en</string>
   <key>CFBundleDisplayName</key>
-  <string>Antigravity-Proxy</string>
+  <string>AntigravityX</string>
   <key>CFBundleExecutable</key>
   <string>AntigravityProxyLauncher</string>
   <key>CFBundleIdentifier</key>
@@ -206,7 +206,7 @@ cat >"$DEST_APP/Contents/Info.plist" <<EOF
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundleName</key>
-  <string>Antigravity-Proxy</string>
+  <string>AntigravityX</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>

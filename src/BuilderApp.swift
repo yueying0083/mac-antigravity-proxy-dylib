@@ -118,7 +118,7 @@ final class AppModel: ObservableObject {
                     }
                 }
             }
-            status = "已启动 Antigravity-Proxy"
+            status = "已启动 AntigravityX"
             isWorking = false
 
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
@@ -265,6 +265,10 @@ struct AppSupport {
     }
 
     var runtimeApp: URL {
+        runtimeRoot.appendingPathComponent("AntigravityX.app", isDirectory: true)
+    }
+
+    var legacyRuntimeApp: URL {
         runtimeRoot.appendingPathComponent("Antigravity-Proxy.app", isDirectory: true)
     }
 
@@ -323,6 +327,7 @@ final class RuntimeBuilder {
         let innerApp = appResources.appendingPathComponent("Antigravity.app", isDirectory: true)
 
         progress("清理旧 runtime...")
+        try? fileManager.removeItem(at: support.legacyRuntimeApp)
         try? fileManager.removeItem(at: app)
         try fileManager.createDirectory(at: macOS, withIntermediateDirectories: true)
         try fileManager.createDirectory(at: appResources, withIntermediateDirectories: true)
@@ -503,7 +508,7 @@ final class RuntimeBuilder {
           <key>CFBundleDevelopmentRegion</key>
           <string>en</string>
           <key>CFBundleDisplayName</key>
-          <string>Antigravity-Proxy</string>
+          <string>AntigravityX</string>
           <key>CFBundleExecutable</key>
           <string>AntigravityProxyLauncher</string>
           <key>CFBundleIdentifier</key>
@@ -511,7 +516,7 @@ final class RuntimeBuilder {
           <key>CFBundleInfoDictionaryVersion</key>
           <string>6.0</string>
           <key>CFBundleName</key>
-          <string>Antigravity-Proxy</string>
+          <string>AntigravityX</string>
           <key>CFBundlePackageType</key>
           <string>APPL</string>
           <key>CFBundleShortVersionString</key>

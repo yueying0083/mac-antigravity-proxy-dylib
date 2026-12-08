@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-APP_PATH="$ROOT/Antigravity-Proxy.app"
+APP_PATH="$ROOT/AntigravityX.app"
 PROXY_URL="socks5://127.0.0.1:7890"
 ENV_PROXY_URL=""
 LOG=1
@@ -14,7 +14,7 @@ Usage:
   ./launch-antigravity-proxy.sh [options] [-- antigravity-args]
 
 Options:
-  --app PATH             Prepared Antigravity app copy. Default: ./Antigravity-Proxy.app
+  --app PATH             Prepared Antigravity app copy. Default: ./AntigravityX.app
   --proxy URL            SOCKS5 proxy URL. Default: socks5://127.0.0.1:7890
   --env-proxy URL        Proxy URL for HTTP_PROXY/HTTPS_PROXY/ALL_PROXY.
                          Default: http://same-host-and-port-as --proxy

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-APP_PATH="$ROOT/Antigravity-Proxy.app"
+APP_PATH="$ROOT/AntigravityX.app"
 
 patterns=(
   "$APP_PATH/Contents/MacOS/AntigravityProxyLauncher"

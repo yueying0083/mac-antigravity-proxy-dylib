@@ -1,229 +1,194 @@
-# Antigravity-Proxy for macOS
+# AntigravityX for macOS
 
 <p align="center">
-  <img src="icon.png" width="160" alt="Antigravity-Proxy icon">
+  <img src="icon.png" width="160" alt="AntigravityX icon">
 </p>
 
-专为 macOS 上的 Antigravity 准备：在不打开 Clash TUN 的情况下，让 Antigravity 尽量走本机代理。
+为 macOS 版 Antigravity 提供免 TUN 的本机代理注入，并在 runtime 副本中合成中文汉化和上下文查看器。
 
-本项目整体思路参考 Windows 项目 [yuaotian/antigravity-proxy](https://github.com/yuaotian/antigravity-proxy)：通过注入组件拦截网络连接，让 Antigravity 相关流量透明转发到本机代理。区别是 Windows 版使用 DLL 注入，macOS 版使用 `DYLD_INSERT_LIBRARIES` 注入 dylib。
+项目参考 Windows 项目 [yuaotian/antigravity-proxy](https://github.com/yuaotian/antigravity-proxy) 的注入思路，但 macOS 版使用 `DYLD_INSERT_LIBRARIES` 注入本地 dylib，不修改 Google 原版应用。
 
----
+[下载最新 Release](https://github.com/yueying0083/mac-antigravity-proxy-dylib/releases/latest) · [反馈问题](https://github.com/yueying0083/mac-antigravity-proxy-dylib/issues)
 
-## 目录 / Table of Contents
+## 三个 App 的区别
 
-- [项目介绍 / Introduction](#项目介绍--introduction)
-- [快速开始 / Quick Start](#快速开始--quick-start)
-- [自定义图标 / Custom Icon](#自定义图标--custom-icon)
-- [更新 Antigravity / Update](#更新-antigravity--update)
-- [停止后台进程 / Stop](#停止后台进程--stop)
-- [一步合成 / One Step](#一步合成--one-step)
-- [工作原理 / How It Works](#工作原理--how-it-works)
-- [本地构建 / Build](#本地构建--build)
-- [本地测试 / Test](#本地测试--test)
-- [故障排查 / Troubleshooting](#故障排查--troubleshooting)
-- [限制 / Limitations](#限制--limitations)
-- [打赏支持 / Donate](#打赏支持--donate)
-- [许可证 / License](#许可证--license)
+| App | 位置 | 用途 |
+| --- | --- | --- |
+| 原版 Antigravity | `/Applications/Antigravity.app` | Google 官方应用，本工具不会修改 |
+| Builder | `/Applications/Antigravity-Proxy.app` | 配置代理、生成 runtime、合成汉化和上下文查看器 |
+| 注入产物 | `~/Library/Application Support/Antigravity Proxy/Runtime/AntigravityX.app` | 日常运行的代理版 Antigravity |
 
----
+Builder 和注入产物使用不同名称，避免在 Finder、Launchpad 和 Dock 中混淆。
 
-## 项目介绍 / Introduction
+## 功能
 
-Release 里发布的是一个很小的 `Antigravity-Proxy.app` Builder App。它**不包含** Google 原版 `Antigravity.app`。
+- 不使用 TUN，只让 Antigravity 的 runtime 副本走本机代理端口。
+- 支持 SOCKS5、HTTP mixed port，以及独立 SOCKS5 端口。
+- 通过 FakeIP 和 SOCKS5 domain CONNECT 保留原始域名。
+- 为不走 libc hook 的 Go/Node 子进程设置代理环境变量。
+- 自动匹配并下载当前 Antigravity 客户端版本对应的中文汉化包。
+- 在汉化后的 `app.asar` 中注入上下文查看器。
+- 校验下载资产和 SHA-256，版本不匹配时安全停止。
+- 重新生成 runtime 时自动清理旧的 `Antigravity-Proxy.app` runtime。
 
-运行时它会在用户本机做这些事：
+## 系统要求
 
-1. 检查代理端口是否可连接。
-2. 从 `/Applications/Antigravity.app` 复制一份原版 Antigravity。
-3. 在 `~/Library/Application Support/Antigravity Proxy/Runtime/` 里生成 runtime 代理版。
-4. 注入代理 dylib、写入代理环境变量、替换图标、重签名。
-5. 启动生成出来的代理版 Antigravity。
+- Apple Silicon Mac（arm64）。
+- macOS 13.0 或更高版本。
+- 原版 Antigravity 安装在 `/Applications/Antigravity.app`。
+- 本机代理软件开放可用端口。Clash Verge 的默认 mixed port 通常是 `7890`。
+- 构建需要 Xcode Command Line Tools；普通用户只使用 Release 时不需要自行构建。
 
-原版 `/Applications/Antigravity.app` 不会被修改。
+## 快速开始
 
-适用场景：
+### 1. 准备原版 Antigravity
 
-- Antigravity 不读取 macOS system proxy。
-- Clash Verge 开启 system proxy 后，Antigravity 仍然无法登录或无法连接。
-- 不想长期打开 TUN，只想让 Antigravity 走本机代理。
-
-如果你已经使用 Clash TUN、Surge 增强模式、Proxifier 或其他全局/按进程代理方案，并且 Antigravity 工作正常，就不需要这个工具。
-
----
-
-## 快速开始 / Quick Start
-
-### Step 1: 安装原版 Antigravity
-
-请先确认原版 Antigravity 已安装在：
+先安装并至少启动一次官方 Antigravity，确认本机存在：
 
 ```text
 /Applications/Antigravity.app
 ```
 
-### Step 2: 下载 Antigravity-Proxy.app
+### 2. 下载 Builder
 
-到本仓库 [Releases](https://github.com/yueying0083/mac-antigravity-proxy-dylib/releases) 下载 ZIP 或 DMG，解压或挂载后得到 `Antigravity-Proxy.app`。
+从 [Releases](https://github.com/yueying0083/mac-antigravity-proxy-dylib/releases/latest) 下载 DMG 或 ZIP，得到：
 
-这个 App 是 Builder App，不内置 Google Antigravity，所以体积很小。
-
-### Step 3: 第一次打开并配置端口
-
-第一次双击 `Antigravity-Proxy.app` 会显示端口配置界面。
-
-#### 情况 A：你的 Clash 端口是 7890
-
-如果你使用 Clash Verge 默认 mixed port `7890`：
-
-- Host：`127.0.0.1`
-- SOCKS5 端口：`7890`
-- 环境变量协议：`http`
-- 环境变量端口：`7890`
-
-直接保存并启动即可。
-
-#### 情况 B：你的 Clash 端口不是 7890
-
-如果你使用的是其他 mixed port，例如 `7893`：
-
-- Host：`127.0.0.1`
-- SOCKS5 端口：`7893`
-- 环境变量协议：`http`
-- 环境变量端口：`7893`
-
-如果你使用的是独立 SOCKS5 端口，例如 `7891`：
-
-- Host：`127.0.0.1`
-- SOCKS5 端口：`7891`
-- 环境变量协议：`socks5`
-- 环境变量端口：`7891`
-
-### Step 4: 以后直接双击
-
-配置保存后，以后直接双击 `Antigravity-Proxy.app`。
-
-每次启动时它会：
-
-- 检查配置的代理端口是否可连接。
-- 如果端口可用，自动从本机原版 Antigravity 生成 runtime 代理版并启动。
-- 如果端口不可用，重新显示配置界面。
-
-你也可以把 `Antigravity-Proxy.app` 放到 `/Applications` 里使用。
-
----
-
-## 自定义图标 / Custom Icon
-
-仓库里的 `icon.png` 是 Builder App 和生成出来的 runtime 代理版使用的图标。
-
-如果你想换成自己的图标：
-
-1. 用新的 PNG 图片替换仓库根目录的 `icon.png`。
-2. 重新构建：
-
-```bash
-./build.sh
+```text
+Antigravity-Proxy.app
 ```
 
-脚本会自动把 `icon.png` 转成 `.icns`，并写入 Builder App。运行时 Builder App 还会把同一个图标写入 runtime 代理版、内层 Antigravity 副本、Electron Helper 和内层 `app.asar`。
+Release 中的 Builder 是 ad-hoc 签名。如果首次打开被系统拦截，请在 Finder 中右键 App，选择“打开”。
 
-如果 macOS 仍显示旧图标，可能是图标缓存，可以退出 Antigravity 后运行：
+### 3. 配置代理
 
-```bash
-killall Dock
-```
+启动 Clash、Mihomo、Surge、V2Ray 或其他代理客户端后，填写：
 
----
+| 字段 | Clash mixed port 示例 | 独立 SOCKS5 示例 |
+| --- | --- | --- |
+| Host | `127.0.0.1` | `127.0.0.1` |
+| SOCKS5 端口 | `7890` | `7891` |
+| 环境变量协议 | `http` | `socks5` |
+| 环境变量端口 | `7890` | `7891` |
 
-## 更新 Antigravity / Update
+说明：
 
-Antigravity 更新后，不需要重新下载 Builder App。
+- “SOCKS5 端口”供注入 dylib 使用，必须是 SOCKS5 协议。
+- “环境变量协议/端口”供 Node、Go 等子进程使用。
+- Clash 的 mixed port 同时支持 HTTP 和 SOCKS5，因此 mixed port 通常配置为 HTTP 环境变量。
+- Host 建议使用数字 IP，例如 `127.0.0.1`。
 
-推荐流程：
+### 4. 生成并启动 AntigravityX
 
-1. 先用原版 `/Applications/Antigravity.app` 完成更新。
-2. 退出 Antigravity。
-3. 再双击 `Antigravity-Proxy.app`。
+点击“保存并启动”后，Builder 会：
 
-Builder App 会从本机已更新的原版 Antigravity 重新生成 runtime 代理版。
-
----
-
-## 停止后台进程 / Stop
-
-正常关闭 Antigravity 窗口后，runtime launcher 会自动退出后台进程。
-
-如果遇到残留进程，可以在源码目录运行：
-
-```bash
-./stop-antigravity-proxy.sh
-```
-
-如果你只使用 Release 下载的 Builder App，通常从菜单栏退出 Antigravity 即可。
-
----
-
-## 一步合成 / One Step
-
-双击 `Antigravity-Proxy.app` 会在 runtime 副本里一次做完三件事：
-
-1. 注入本项目的代理 dylib。
-2. 先检查代理，再到 [Antigravity-Chinese-Localization](https://github.com/antigravity-cn-community/Antigravity-Chinese-Localization) 的发布列表查找与本机版本一致的 `app.asar`，通过代理下载并显示进度。
-3. 在这份已汉化的 `app.asar` 上注入 [antigravity-context-viewer](https://github.com/elviscjn-cjn/antigravity-context-viewer) 的上下文监控。查看器自带的旧版汉化和它自己的代理模块不会启用，避免和上面两步抢同一份文件。
-
-`/Applications/Antigravity.app` 不会被修改。没有对应版本的汉化包时会停下来，不会用别的版本覆盖。替换后的 `app.asar` 会重写 `ElectronAsarIntegrity`，再做 ad-hoc 重签名。
-
-只支持 Apple Silicon。首次启动会检查代理，下载走这份代理并在界面显示进度，文件缓存在 `~/Library/Application Support/Antigravity Proxy/ComposeCache/`。本机已有 Node.js `v22.21.1` 时直接使用；没有则通过代理下载这一版。
-
----
-
-## 工作原理 / How It Works
-
-Builder App 自身只包含：
-
-- `AntigravityProxyBuilder`：SwiftUI 配置界面和 runtime 生成器。
-- `AntigravityProxyLauncher`：runtime 代理版的入口。
-- `libantigravity_proxy.dylib`：网络 hook 动态库。
-- `compose-runtime.sh`：按客户端版本合成汉化包和上下文查看器。
-- `icon.png` / `.icns`：代理版图标。
-
-运行时生成的 runtime 代理版位于：
+1. 检查代理端口。
+2. 复制原版 Antigravity 到用户目录。
+3. 下载并检查当前版本对应的汉化包。
+4. 注入上下文查看器和代理 dylib。
+5. 更新 `ElectronAsarIntegrity`。
+6. 对 runtime 做 ad-hoc 重新签名。
+7. 启动：
 
 ```text
 ~/Library/Application Support/Antigravity Proxy/Runtime/AntigravityX.app
 ```
 
-Builder 本身仍为 `Antigravity-Proxy.app`；由它生成并注入的 runtime 产物统一叫 `AntigravityX.app`。
+原版 `/Applications/Antigravity.app` 不会被替换。
 
-runtime 生成步骤：
+## 日常使用
 
-- 从 `/Applications/Antigravity.app` 复制一份 Antigravity。
-- 放入 `libantigravity_proxy.dylib`。
-- 放入 `AntigravityProxyLauncher` 作为 runtime App 的入口。
-- 用版本匹配的汉化 `app.asar` 替换 runtime 副本，再注入上下文查看器。
-- 更新 `ElectronAsarIntegrity`，然后对内层副本做 ad-hoc 重签名，添加允许 `DYLD_INSERT_LIBRARIES` 的 entitlement。
-- 写入 `proxy.env`，启动时自动设置代理环境变量。
-- 替换外层和 Electron Helper 的图标。
+首次生成成功后，可以直接从 Finder、Launchpad 或 Dock 启动 `AntigravityX.app`，不必每次先打开 Builder。
+
+Builder 只在以下情况使用：
+
+- 第一次生成 runtime。
+- 修改代理端口或协议。
+- 官方 Antigravity 更新后重新生成。
+- 需要重新下载匹配版本的汉化包。
+- runtime 损坏，需要重建。
+
+不要同时运行原版 Antigravity 和 AntigravityX。两者可能共用用户数据和单实例锁。
+
+## 更新流程
+
+官方 Antigravity 更新后：
+
+1. 退出 AntigravityX。
+2. 用原版完成更新。
+3. 双击 Builder。
+4. Builder 根据新的客户端版本重新下载匹配汉化包并生成新的 AntigravityX。
+
+如果当前客户端版本没有对应的汉化 Release，流程会停止，不会用旧版本覆盖新客户端。
+
+## 汉化与版本匹配
+
+汉化包来源：
+
+- [Antigravity-Chinese-Localization](https://github.com/antigravity-cn-community/Antigravity-Chinese-Localization)
+
+匹配规则：
+
+- GitHub Release tag 可能带 `v`，例如 `v2.37.0`。
+- 内部客户端版本可能不带 `v`，例如 `2.37.0`。
+- 支持四段版本，例如 `v2.36.0.1`。
+- 下载前会规范化客户端版本和 release tag，避免 `vv2.37.0` 这类错误。
+- 只接受内部 `app.asar` 版本与当前客户端完全一致的包。
+- 下载完成后校验 `SHA256SUMS.txt`。
+
+上下文查看器来源：
+
+- [antigravity-context-viewer](https://github.com/elviscjn-cjn/antigravity-context-viewer)
+
+默认使用 `v0.9.3`，并与汉化包一起注入 runtime，不修改原版应用。
+
+## 运行数据
+
+| 路径 | 内容 |
+| --- | --- |
+| `/Applications/Antigravity.app` | Google 官方原版 |
+| `/Applications/Antigravity-Proxy.app` | Builder |
+| `~/Library/Application Support/Antigravity Proxy/config.json` | 代理配置 |
+| `~/Library/Application Support/Antigravity Proxy/Runtime/AntigravityX.app` | 注入后的运行 App |
+| `~/Library/Application Support/Antigravity Proxy/ComposeCache/` | 汉化包、Node 和上下文查看器缓存 |
+| `~/Library/Logs/Antigravity/language_server.log` | Antigravity language server 日志 |
+
+`ComposeCache` 可以安全删除，下一次运行 Builder 时会重新下载。
+
+## 工作原理
+
+Builder App 包含：
+
+- `AntigravityProxyBuilder`：SwiftUI 配置和 runtime 生成器。
+- `AntigravityProxyLauncher`：runtime App 的启动入口。
+- `libantigravity_proxy.dylib`：网络 hook。
+- `compose-runtime.sh`：汉化包和上下文查看器合成。
+- `icon.png` / `.icns`：Builder 和 runtime 图标。
 
 注入库主要拦截：
 
-- `getaddrinfo()`：给域名分配 `198.18.0.0/15` 范围内的 FakeIP，并保存 FakeIP 到域名的映射。
-- `connect()`：遇到 FakeIP 时连接本机 SOCKS5 代理，并用 SOCKS5 domain CONNECT 请求原始域名；其他 TCP 目标按 IP CONNECT 转发。
+- `getaddrinfo()`：为目标域名分配 `198.18.0.0/15` 范围内的 FakeIP。
+- `connect()`：把 FakeIP 连接转换为 SOCKS5 domain CONNECT。
+- `freeaddrinfo()`：释放自定义解析结果。
 
-`language_server` 这类 Go 子进程可能不走 libc hook，所以 launcher 同时设置 `HTTP_PROXY`、`HTTPS_PROXY`、`ALL_PROXY` 等环境变量。
+launcher 还会设置：
+
+```text
+AG_PROXY
+HTTP_PROXY
+HTTPS_PROXY
+ALL_PROXY
+NO_PROXY
+```
+
+用于覆盖不走 libc socket hook 的 Node、Go 子进程。
 
 ### 为什么不直接注入原版 App
 
-macOS 上的 Antigravity 原版 App 开启了 hardened runtime，并且没有允许动态库注入所需的 entitlement。直接对 `/Applications/Antigravity.app` 使用 `DYLD_INSERT_LIBRARIES` 通常会被系统拦截。
+官方 Antigravity 使用 hardened runtime，无法直接通过环境变量注入 dylib。项目因此复制一份官方 App 到用户目录，重新签名并只修改这份 runtime 副本。
 
-所以本项目不修改原版 App，而是在用户本机生成一份 runtime 代理版。
+## 本地构建
 
----
-
-## 本地构建 / Build
-
-需要 Xcode Command Line Tools：
+安装 Xcode Command Line Tools：
 
 ```bash
 xcode-select --install
@@ -239,27 +204,22 @@ xcode-select --install
 
 ```text
 build/Antigravity-Proxy.app
-build/libantigravity_proxy.dylib
 build/AntigravityProxyLauncher
+build/libantigravity_proxy.dylib
 build/test_client
 ```
 
-`build/Antigravity-Proxy.app` 是可发布的小型 Builder App，不包含原版 Antigravity。
+`build/Antigravity-Proxy.app` 是 Builder，不包含 Google 原版 Antigravity。
 
-推送 `v*` 标签后，GitHub Actions 会在 macOS 上构建、跑 SOCKS5 冒烟测试，并发布 ZIP、DMG 和 `SHA256SUMS.txt`：
+指定版本号构建：
 
 ```bash
-git tag v0.2.2
-git push origin v0.2.2
+VERSION=0.3.3 BUILD_NUMBER=3 ./build.sh
 ```
 
-源码里仍保留 `prepare-app-copy.sh`，它用于开发/调试时手动生成完整 runtime 副本；普通用户不需要运行它。
+## 本地测试
 
----
-
-## 本地测试 / Test
-
-这个测试不依赖 Antigravity，只验证 FakeIP 和 SOCKS5 CONNECT 是否工作：
+测试不依赖 Antigravity，只验证 FakeIP 和 SOCKS5 domain CONNECT：
 
 ```bash
 ./build.sh
@@ -275,27 +235,57 @@ DYLD_INSERT_LIBRARIES="$PWD/build/libantigravity_proxy.dylib" \
 ./build/test_client login.example.test 443
 ```
 
-成功时，SOCKS5 测试服务会输出：
+成功时会看到：
 
 ```text
 captured login.example.test:443
 ```
 
----
+## Release 构建
 
-## 故障排查 / Troubleshooting
+仓库使用 GitHub Actions 的 `.github/workflows/release.yml`：
 
-### 打开后显示端口配置界面
+- 构建 Apple Silicon 版本。
+- 执行 SOCKS5 smoke test。
+- 生成 ZIP、DMG 和 `SHA256SUMS.txt`。
+- 创建对应 GitHub Release。
 
-说明 Builder App 没有连上配置的代理端口。请确认：
+手动触发：
 
-- Clash Verge 或其他代理软件正在运行。
-- 端口配置和 Clash 设置一致。
-- 如果是 Clash Verge 默认 mixed port，通常填写 `127.0.0.1:7890`，环境变量协议用 `http`。
+```bash
+gh workflow run release.yml \
+  --repo yueying0083/mac-antigravity-proxy-dylib \
+  --ref main \
+  -f tag=v0.3.3
+```
 
-### GUI 仍显示需要登录
+也可以推送 `v*` 标签触发。
 
-先看 Clash 日志中这些域名是否走代理：
+## 故障排查
+
+### 打开 Builder 后不断显示配置窗口
+
+说明配置的代理端口不可连接。确认：
+
+- 代理客户端已启动。
+- mixed port 或 SOCKS5 端口填写正确。
+- Host 使用 `127.0.0.1` 或其他数字 IP。
+- 代理端口没有被防火墙阻止。
+
+### 提示找不到对应汉化
+
+当前 Antigravity 版本可能还没有对应汉化 Release。请确认：
+
+- 官方客户端版本与汉化 Release 一致。
+- Release tag 带 `v` 前缀。
+- 代理可以访问 GitHub API。
+- 四段版本号没有被错误截断。
+
+不要用旧汉化包覆盖新客户端。
+
+### 登录或网络仍然失败
+
+检查以下域名是否出现在代理日志中：
 
 - `accounts.google.com`
 - `oauth2.googleapis.com`
@@ -303,47 +293,45 @@ captured login.example.test:443
 - `daily-cloudcode-pa.googleapis.com`
 - `generativelanguage.googleapis.com`
 
-如果看到 `language_server` 仍然直连，可以查看：
+如果 language server 仍然直连：
 
 ```bash
 tail -n 120 ~/Library/Logs/Antigravity/language_server.log
 ```
 
-如果日志里出现 `dial tcp ... i/o timeout`，通常说明 Go 子进程没有拿到代理环境变量。重新打开 Builder App，把环境变量协议和端口改成 Clash mixed port 对应的 HTTP 代理，例如 `http://127.0.0.1:7890`。
+必要时把环境变量协议切换为 HTTP mixed port。
 
-### 原版 Antigravity 打不开
+### App 被 macOS 拦截
 
-不要同时运行原版和代理版。Antigravity / Electron 可能会使用同一个用户数据目录和单实例锁；如果代理版已经在运行，双击原版可能只是激活现有进程。
+Builder 和 runtime 都是 ad-hoc 签名。首次运行可在 Finder 中右键选择“打开”。
 
-处理方式：
+### 原版 Antigravity 无法打开
 
-1. 完全退出 Antigravity。
-2. 如果要用 TUN，打开原版 `/Applications/Antigravity.app`。
-3. 如果不用 TUN，打开 `AntigravityX.app`。
+先完全退出 AntigravityX，再打开原版。不要同时运行两个实例。
 
----
+### 旧版本出现 `default_app.asar` 或白屏
 
-## 限制 / Limitations
+使用最新版本。不要再使用旧版 ASAR 图标重写逻辑，也不要手工替换 `app.asar`。
 
-- 只处理 TCP `connect()`，不处理 UDP/QUIC。
-- dylib hook 目前只支持 SOCKS5 代理。
-- 代理地址建议使用数字 IP，例如 `127.0.0.1`。
-- 如果 Antigravity 使用 Network.framework、内置 DNS、DoH 或不经过 libc socket API 的路径，可能绕过 hook。
-- 首次启动需要复制完整 Antigravity，可能需要等待一段时间。
-- Builder App 目前是 ad-hoc signed；公开分发时建议进一步做 Developer ID 签名和 notarization。
+## 限制
 
----
+- 仅支持 Apple Silicon，不支持 Intel。
+- 只代理 TCP `connect()`，不处理 UDP/QUIC。
+- dylib hook 只支持 SOCKS5；环境变量代理支持 HTTP/SOCKS5。
+- 代理 Host 建议使用数字 IP，不支持任意主机名。
+- 使用 Network.framework、内置 DoH、私有 DNS 或非 libc 网络栈的流量可能绕过 hook。
+- 汉化必须与官方客户端版本精确匹配。
+- 自定义图标只保证作用于外层 Bundle 和 runtime 图标；不会重写 Electron 内部 `app.asar` 图标。
+- ad-hoc 签名不等同于 Google 官方签名，不能恢复官方代码签名。
 
-## 打赏支持 / Donate
+## 致谢与许可证
 
-如果这个项目帮到了你，可以用支付宝打赏支持。
+感谢：
 
-<p align="center">
-  <img src="assets/alipay-qrcode.jpg" width="260" alt="支付宝收款码">
-</p>
+- [yuaotian/antigravity-proxy](https://github.com/yuaotian/antigravity-proxy)
+- [Antigravity-Chinese-Localization](https://github.com/antigravity-cn-community/Antigravity-Chinese-Localization)
+- [antigravity-context-viewer](https://github.com/elviscjn-cjn/antigravity-context-viewer)
 
----
+本项目使用 MIT License，详见 [LICENSE](LICENSE)。
 
-## 许可证 / License
-
-MIT License。详见 [LICENSE](LICENSE)。
+如果这个项目对你有帮助，可以通过仓库中的支付宝二维码支持维护。

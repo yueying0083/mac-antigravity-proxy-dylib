@@ -109,6 +109,31 @@ Builder 只在以下情况使用：
 
 不要同时运行原版 Antigravity 和 AntigravityX。两者可能共用用户数据和单实例锁。
 
+## 启动复用
+
+Builder 每次启动时会读取上次注入时写入的收据：
+
+```text
+~/Library/Application Support/Antigravity Proxy/Runtime/AntigravityX.injection.json
+```
+
+收据记录以下内容：
+
+- 上次注入时的原始 Antigravity 版本；
+- 原始 `app.asar` 的 MD5；
+- 注入后的 `AntigravityX.app/Contents/Resources/Antigravity.app/Contents/Resources/app.asar` MD5；
+- 代理配置指纹。
+
+如果这些值都与当前状态一致，Builder 不再复制、下载和重新签名，而是直接启动已有的 AntigravityX。以下任一情况都会触发重建：
+
+- 官方 Antigravity 更新；
+- 原始 `app.asar` 内容变化；
+- AntigravityX 的目标 `app.asar` 被修改或损坏；
+- 代理 Host、端口或协议变化；
+- 收据或 AntigravityX 不存在。
+
+MD5 仅用于本地复用判断；汉化包和上下文查看器的下载完整性仍使用 SHA-256 校验。
+
 ## 更新流程
 
 官方 Antigravity 更新后：
@@ -149,6 +174,7 @@ Builder 只在以下情况使用：
 | `/Applications/Antigravity-Proxy.app` | Builder |
 | `~/Library/Application Support/Antigravity Proxy/config.json` | 代理配置 |
 | `~/Library/Application Support/Antigravity Proxy/Runtime/AntigravityX.app` | 注入后的运行 App |
+| `~/Library/Application Support/Antigravity Proxy/Runtime/AntigravityX.injection.json` | 注入版本、MD5 和代理配置收据 |
 | `~/Library/Application Support/Antigravity Proxy/ComposeCache/` | 汉化包、Node 和上下文查看器缓存 |
 | `~/Library/Logs/Antigravity/language_server.log` | Antigravity language server 日志 |
 

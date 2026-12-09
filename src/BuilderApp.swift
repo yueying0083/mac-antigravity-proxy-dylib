@@ -26,6 +26,14 @@ struct ProxyConfig: Codable {
     }
 }
 
+struct InjectionReceipt: Codable, Equatable {
+    let format: Int
+    let sourceVersion: String
+    let sourceAsarMD5: String
+    let runtimeAsarMD5: String
+    let configFingerprint: String
+}
+
 enum BuilderError: LocalizedError {
     case missingSourceApp(String)
     case missingResource(String)
@@ -111,7 +119,7 @@ final class AppModel: ObservableObject {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                 DispatchQueue.global(qos: .userInitiated).async {
                     do {
-                        try builder.rebuildAndLaunch()
+                        try builder.launchOrRebuild()
                         continuation.resume()
                     } catch {
                         continuation.resume(throwing: error)
@@ -272,6 +280,10 @@ struct AppSupport {
         runtimeRoot.appendingPathComponent("Antigravity-Proxy.app", isDirectory: true)
     }
 
+    var injectionReceiptURL: URL {
+        runtimeRoot.appendingPathComponent("AntigravityX.injection.json")
+    }
+
     var configURL: URL {
         root.appendingPathComponent("config.json")
     }
@@ -304,6 +316,16 @@ final class RuntimeBuilder {
         self.progress = progress
     }
 
+    func launchOrRebuild() throws {
+        if try canReuseRuntime() {
+            progress("检测到已注入的 AntigravityX，直接启动")
+            try launchRuntime()
+            return
+        }
+        progress("版本或代理配置已变化，重新生成 AntigravityX")
+        try rebuildAndLaunch()
+    }
+
     func rebuildAndLaunch() throws {
         var machine = utsname()
         uname(&machine)
@@ -327,6 +349,7 @@ final class RuntimeBuilder {
         let innerApp = appResources.appendingPathComponent("Antigravity.app", isDirectory: true)
 
         progress("清理旧 runtime...")
+        try? fileManager.removeItem(at: support.injectionReceiptURL)
         try? fileManager.removeItem(at: support.legacyRuntimeApp)
         try? fileManager.removeItem(at: app)
         try fileManager.createDirectory(at: macOS, withIntermediateDirectories: true)
@@ -360,8 +383,34 @@ final class RuntimeBuilder {
         progress("重签名 runtime...")
         let entitlements = try writeEntitlements()
         try sign(app: app, innerApp: innerApp, entitlements: entitlements)
+        try writeReceipt(innerApp: innerApp)
 
         progress("启动代理版 Antigravity...")
+        try launchRuntime()
+    }
+
+    private func canReuseRuntime() throws -> Bool {
+        guard fileManager.fileExists(atPath: support.runtimeApp.path),
+              let receipt = loadReceipt(),
+              receipt.format == 1,
+              let sourceVersion = sourceVersion(),
+              let sourceAsarMD5 = md5Hex(for: sourceAsarURL()),
+              let runtimeAsarMD5 = md5Hex(for: runtimeAsarURL()),
+              let configFingerprint = configFingerprint() else {
+            return false
+        }
+
+        return receipt.sourceVersion == sourceVersion
+            && receipt.sourceAsarMD5 == sourceAsarMD5
+            && receipt.runtimeAsarMD5 == runtimeAsarMD5
+            && receipt.configFingerprint == configFingerprint
+    }
+
+    private func launchRuntime() throws {
+        let app = support.runtimeApp
+        guard fileManager.fileExists(atPath: app.path) else {
+            throw BuilderError.missingResource(app.path)
+        }
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true
         NSWorkspace.shared.openApplication(at: app, configuration: configuration) { _, error in
@@ -371,6 +420,73 @@ final class RuntimeBuilder {
                 }
             }
         }
+    }
+
+    private func writeReceipt(innerApp: URL) throws {
+        guard let sourceVersion = sourceVersion(),
+              let sourceAsarMD5 = md5Hex(for: sourceAsarURL()),
+              let runtimeAsarMD5 = md5Hex(for: innerApp.appendingPathComponent("Contents/Resources/app.asar")),
+              let configFingerprint = configFingerprint() else {
+            throw BuilderError.commandFailed("无法生成注入收据：源版本或 app.asar 无法读取")
+        }
+
+        let receipt = InjectionReceipt(
+            format: 1,
+            sourceVersion: sourceVersion,
+            sourceAsarMD5: sourceAsarMD5,
+            runtimeAsarMD5: runtimeAsarMD5,
+            configFingerprint: configFingerprint
+        )
+        let data = try JSONEncoder().encode(receipt)
+        try data.write(to: support.injectionReceiptURL, options: .atomic)
+    }
+
+    private func loadReceipt() -> InjectionReceipt? {
+        guard let data = try? Data(contentsOf: support.injectionReceiptURL) else {
+            return nil
+        }
+        return try? JSONDecoder().decode(InjectionReceipt.self, from: data)
+    }
+
+    private func sourceAsarURL() -> URL {
+        support.sourceApp.appendingPathComponent("Contents/Resources/app.asar")
+    }
+
+    private func runtimeAsarURL() -> URL {
+        support.runtimeApp.appendingPathComponent(
+            "Contents/Resources/Antigravity.app/Contents/Resources/app.asar"
+        )
+    }
+
+    private func sourceVersion() -> String? {
+        let info = support.sourceApp.appendingPathComponent("Contents/Info.plist")
+        guard let dictionary = NSDictionary(contentsOf: info) else {
+            return nil
+        }
+        return dictionary["CFBundleShortVersionString"] as? String
+    }
+
+    private func configFingerprint() -> String? {
+        let value = [
+            config.host,
+            String(config.hookPort),
+            config.envScheme,
+            String(config.envPort)
+        ].joined(separator: "|")
+        return md5Hex(Data(value.utf8))
+    }
+
+    private func md5Hex(for url: URL) -> String? {
+        guard let data = try? Data(contentsOf: url) else {
+            return nil
+        }
+        return md5Hex(data)
+    }
+
+    private func md5Hex(_ data: Data) -> String {
+        Insecure.MD5.hash(data: data)
+            .map { String(format: "%02x", $0) }
+            .joined()
     }
 
     private func builderResources() throws -> BuilderResources {
